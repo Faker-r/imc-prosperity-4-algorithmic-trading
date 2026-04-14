@@ -1,0 +1,4 @@
+.DS_Store
+.claude/
+__pycache__/
+historical_data/imc-prosperity-4-backtester/

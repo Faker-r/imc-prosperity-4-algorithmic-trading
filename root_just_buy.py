@@ -175,6 +175,8 @@ class Trader:
 
         TODO: Buy a bunch at the start. I should always be willing to have maxed position because it goes up permanently. 
         Keep position = 60? 
+
+        
         '''
 
         product = "INTARIAN_PEPPER_ROOT"
@@ -188,8 +190,8 @@ class Trader:
         if len(order_depth.buy_orders) != 0:
             best_bid, best_bid_amount = max(list(order_depth.buy_orders.items()))
 
-            bid_price = best_bid + 1
-            ask_price = best_bid + 10
+            bid_price = best_bid + 7
+            ask_price = best_bid + 17
         else:
             result[product] = orders
             return
