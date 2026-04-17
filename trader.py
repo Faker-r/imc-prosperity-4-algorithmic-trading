@@ -236,10 +236,9 @@ class Trader:
         else:
             mid = best_ask
 
-        # Very slow EMA — captures day-level mean drift (9998 vs 10002)
-        # without chasing short-term noise
+        # EMA fair value — used for aggressing mispriced orders
         ema_key = "osmium_ema"
-        alpha = 0.02
+        alpha = 0.25  # faster response than before
         if ema_key in ts:
             ema = ts[ema_key] * (1 - alpha) + mid * alpha
         else:
@@ -253,10 +252,10 @@ class Trader:
         room_to_sell = self.POSITION_LIMIT + position
 
         # ─── Phase 1: aggress mispriced orders ─────────────────
-        # Buy sell orders strictly below fair (even small edge is positive)
+        # Buy any sell orders at or below fair value
         if od.sell_orders:
             for ask_price in sorted(od.sell_orders.keys()):
-                if ask_price < fair and room_to_buy > 0:
+                if ask_price <= fair and room_to_buy > 0:
                     available = -od.sell_orders[ask_price]
                     qty = min(available, room_to_buy)
                     if qty > 0:
@@ -265,10 +264,10 @@ class Trader:
                 else:
                     break
 
-        # Sell buy orders strictly above fair
+        # Sell any buy orders at or above fair value
         if od.buy_orders:
             for bid_price in sorted(od.buy_orders.keys(), reverse=True):
-                if bid_price > fair and room_to_sell > 0:
+                if bid_price >= fair and room_to_sell > 0:
                     available = od.buy_orders[bid_price]
                     qty = min(available, room_to_sell)
                     if qty > 0:
@@ -278,25 +277,26 @@ class Trader:
                     break
 
         # ─── Phase 2: penny the book (passive market-making) ──
-        # Penny best bid/ask but clamp to ensure minimum edge from fair
-        # This prevents following outlier bids/asks too close to (or past) fair
+        # Sit 1 tick inside best bid/ask, but only post if far enough
+        # from fair to avoid adverse selection on tight spreads
         MIN_EDGE = 4  # minimum ticks from fair value
 
         if best_bid is not None:
-            buy_price = min(best_bid + 1, fair - MIN_EDGE)
+            buy_price = best_bid + 1
         else:
-            buy_price = fair - MIN_EDGE
+            buy_price = fair - 8
 
         if best_ask is not None:
-            sell_price = max(best_ask - 1, fair + MIN_EDGE)
+            sell_price = best_ask - 1
         else:
-            sell_price = fair + MIN_EDGE
+            sell_price = fair + 8
 
-        # Always post — clamped prices guarantee edge
-        if room_to_buy > 0:
+        # Only post if penny price is far enough from fair
+        # When spread is tight, skip passive orders entirely
+        if room_to_buy > 0 and buy_price <= fair - MIN_EDGE:
             buy_orders.append(Order(product, buy_price, room_to_buy))
 
-        if room_to_sell > 0:
+        if room_to_sell > 0 and sell_price >= fair + MIN_EDGE:
             sell_orders.append(Order(product, sell_price, -room_to_sell))
 
         return buy_orders + sell_orders
