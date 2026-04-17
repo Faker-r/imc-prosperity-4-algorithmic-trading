@@ -187,10 +187,13 @@ class Trader:
 
         room_to_buy = self.POSITION_LIMIT - position
 
-        # Price trends UP ~1000/day. Buy as fast as possible, no price filter.
-        # 1) Take ALL sell orders in the book immediately
+        # Price trends UP ~1000/day. Buy as fast as possible.
+        # Sanity cap: skip outlier asks (> 1.5x best_bid) to avoid catastrophic fills.
+        # 1) Take ALL reasonably-priced sell orders in the book immediately
         if room_to_buy > 0 and od.sell_orders:
             for ask_price in sorted(od.sell_orders.keys()):
+                if best_bid is not None and ask_price > best_bid * 1.5:
+                    break  # outlier ask — stop sweeping
                 available = -od.sell_orders[ask_price]  # volumes are negative
                 qty = min(available, room_to_buy)
                 if qty > 0:
@@ -252,10 +255,14 @@ class Trader:
         room_to_sell = self.POSITION_LIMIT + position
 
         # ─── Phase 1: aggress mispriced orders ─────────────────
-        # Buy any sell orders at or below fair value
+        # Require a minimum edge vs EMA fair to guard against EMA lag /
+        # adverse selection — do NOT buy at fair, only strictly below.
+        AGGRESS_EDGE = 1  # ticks of edge required to aggress
+
+        # Buy any sell orders sufficiently below fair value
         if od.sell_orders:
             for ask_price in sorted(od.sell_orders.keys()):
-                if ask_price <= fair and room_to_buy > 0:
+                if ask_price <= fair - AGGRESS_EDGE and room_to_buy > 0:
                     available = -od.sell_orders[ask_price]
                     qty = min(available, room_to_buy)
                     if qty > 0:
@@ -264,10 +271,10 @@ class Trader:
                 else:
                     break
 
-        # Sell any buy orders at or above fair value
+        # Sell any buy orders sufficiently above fair value
         if od.buy_orders:
             for bid_price in sorted(od.buy_orders.keys(), reverse=True):
-                if bid_price >= fair and room_to_sell > 0:
+                if bid_price >= fair + AGGRESS_EDGE and room_to_sell > 0:
                     available = od.buy_orders[bid_price]
                     qty = min(available, room_to_sell)
                     if qty > 0:
